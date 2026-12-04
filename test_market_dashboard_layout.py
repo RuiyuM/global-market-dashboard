@@ -50,6 +50,76 @@ def test_all_bond_panel_exposes_day_and_year_windows() -> None:
     assert 'data-all-bond-window="90" aria-pressed="true"' in html
 
 
+def test_triad_10y_panel_uses_completed_new_york_cutoff_and_default_30_days() -> None:
+    snapshot = minimal_snapshot()
+    snapshot["generated_at"] = "2026-12-04T06:37:40+08:00"
+    html = render_html(snapshot)
+
+    assert html.index('id="all-bond-panel"') < html.index('id="triad-10y"') < html.index('id="spread-panel"')
+    for days in (1, 7, 30, 90):
+        assert f'data-triad10y-window="{days}"' in html
+    assert 'data-triad10y-window="30" aria-pressed="true"' in html
+    assert 'id="triad-10y-chart" viewBox="0 0 980 260" data-cutoff="2026-12-03"' in html
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is required for JavaScript behavior checks")
+def test_triad_10y_spreads_use_joint_quotes_and_actual_window_endpoints() -> None:
+    setup = """
+const assert = require("node:assert/strict");
+const element = (dataset = {}) => ({
+  dataset, attributes: {}, style: {}, classList: { remove() {}, toggle() {} },
+  querySelectorAll() { return []; },
+  addEventListener(event, callback) { this[event] = callback; },
+  setAttribute(key, value) { this.attributes[key] = value; },
+});
+const dates = ["2026-09-04", "2026-11-03", "2026-11-25", "2026-11-26", "2026-12-02", "2026-12-03", "2026-12-04"];
+const series = closes => ({ ohlc: dates.map((date, i) => ({date, close: closes[i], close_only: true})) });
+const ids = {
+  "ohlc-chart": element(),
+  "ohlc-head": element(),
+  "ohlc-tooltip": element(),
+  "triad-10y-chart": element({ cutoff: "2026-12-03" }),
+  "triad-10y-summary": element(),
+  "triad-10y-range": element(),
+  "ohlc-data": { textContent: JSON.stringify({
+    CN_10Y: series([2, 1, 1, 1, 1.5, 1.6, 9]),
+    JP_10Y: series([1, 1, 2, null, 2.5, 2.7, 9]),
+    US_10Y: series([4, 4, 4, 4, 5, 5.1, 9]),
+  }) },
+};
+const buttons = ["1", "7", "30", "90"].map(triad10yWindow => element({ triad10yWindow }));
+globalThis.document = {
+  getElementById(id) { return ids[id] || null; },
+  querySelector() { return null; },
+  querySelectorAll(s) { return s === ".triad-10y-window" ? buttons : []; },
+};
+globalThis.window = { addEventListener() {} };
+"""
+    checks = r"""
+const summary = ids["triad-10y-summary"];
+const range = ids["triad-10y-range"];
+const chart = ids["triad-10y-chart"];
+assert.match(range.textContent, /2026-11-03 至 2026-12-03 · 4 个共同报价日/);
+assert.match(summary.innerHTML, /中−日<\/span><b>-110\.0bp<\/b>/);
+assert.match(summary.innerHTML, /中−美<\/span><b>-350\.0bp<\/b>/);
+assert.match(summary.innerHTML, /日−美<\/span><b>-240\.0bp<\/b>/);
+assert.equal((chart.innerHTML.match(/<polyline/g) || []).length, 3);
+assert.doesNotMatch(chart.innerHTML, /data-hover-date="2026-11-26"|data-hover-date="2026-12-04"/);
+buttons[0].click();
+assert.match(range.textContent, /2026-12-02 至 2026-12-03 · 2 个共同报价日/);
+assert.match(summary.innerHTML, /区间变化 -10\.0bp/);
+assert.match(summary.innerHTML, /区间变化 \+0\.0bp/);
+assert.equal(buttons[0].attributes["aria-pressed"], "true");
+assert.equal(buttons[2].attributes["aria-pressed"], "false");
+buttons[1].click();
+assert.match(range.textContent, /2026-11-25 至 2026-12-03 · 3 个共同报价日/);
+buttons[3].click();
+assert.match(range.textContent, /2026-09-04 至 2026-12-03 · 5 个共同报价日/);
+"""
+    result = subprocess.run(["node", "-"], input=setup + JS + checks, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node is required for JavaScript behavior checks")
 def test_all_bond_years_display_real_coverage_and_break_missing_lines() -> None:
     # Exercise the actual widget callbacks against a small, deliberately gapped country.

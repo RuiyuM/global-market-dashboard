@@ -3977,6 +3977,10 @@ def render_html(snapshot: dict[str, Any]) -> str:
             spread_payload.append({"code": country["code"], "name": country["name"], "bonds": bonds})
     ohlc_json = json.dumps(ohlc_payload, ensure_ascii=False).replace("</", "<\\/")
     spread_json = json.dumps(spread_payload, ensure_ascii=False).replace("</", "<\\/")
+    generated_at = datetime.fromisoformat(snapshot["generated_at"].replace("Z", "+00:00"))
+    if generated_at.tzinfo is None:
+        generated_at = generated_at.replace(tzinfo=timezone.utc)
+    triad_10y_cutoff = us_close_effective_date(generated_at).isoformat()
     generated = escape(snapshot["generated_at"])
     html = [
         "<!doctype html>",
@@ -4204,6 +4208,23 @@ def render_html(snapshot: dict[str, Any]) -> str:
 
     html.extend(
         [
+            '<section class="panel" id="triad-10y">',
+            "<h2>中日美 10 年期利差</h2>",
+            '<div class="all-bond-toolbar">',
+            '<div class="segmented" role="group" aria-label="中日美利差时间范围">',
+            '<button type="button" class="triad-10y-window" data-triad10y-window="1" aria-pressed="false">1D</button>',
+            '<button type="button" class="triad-10y-window" data-triad10y-window="7" aria-pressed="false">7D</button>',
+            '<button type="button" class="triad-10y-window active" data-triad10y-window="30" aria-pressed="true">30D</button>',
+            '<button type="button" class="triad-10y-window" data-triad10y-window="90" aria-pressed="false">90D</button>',
+            "</div>",
+            "</div>",
+            '<div id="triad-10y-range" class="all-bond-coverage" role="status">读取三国同日可比较的 10 年期国债收益率。</div>',
+            '<div id="triad-10y-summary" class="triad-10y-summary"></div>',
+            '<div class="chart-shell">',
+            f'<svg id="triad-10y-chart" viewBox="0 0 980 260" data-cutoff="{triad_10y_cutoff}" role="img" aria-label="中日美10年期国债利差走势，单位基点"></svg>',
+            '<div class="chart-tooltip all-bond-tooltip" id="triad-10y-tooltip"></div>',
+            "</div>",
+            "</section>",
             '<section class="panel spread-panel" id="spread-panel">',
             "<h2>利差计算</h2>",
             '<div class="spread-toolbar">',
@@ -4708,6 +4729,12 @@ th:first-child, td:first-child { text-align: left; }
 .all-bond-legend button.is-hidden { color: var(--muted); opacity: 0.58; }
 .all-bond-swatch { display: inline-block; width: 18px; height: 3px; border-radius: 3px; background: var(--swatch); }
 .all-bond-legend button.is-hidden .all-bond-swatch { background: #aab2bd; }
+.triad-10y-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; margin-bottom: 10px; }
+.triad-10y-summary > div { display: grid; gap: 3px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-variant-numeric: tabular-nums; }
+.triad-10y-summary span { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.triad-10y-summary b { font-size: 15px; }
+.triad-10y-summary small { color: var(--muted); font-size: 11px; }
+#triad-10y-chart { display: block; width: 100%; height: min(38vw, 300px); min-height: 240px; }
 .all-bond-chart-shell { min-height: 270px; }
 #all-bond-chart { display: block; width: 100%; height: min(42vw, 340px); min-height: 260px; }
 .all-bond-tooltip { min-width: 210px; }
@@ -4944,7 +4971,7 @@ th:first-child, td:first-child { text-align: left; }
 @media (max-width: 640px) {
   main { padding: 10px; }
   .panel { padding: 12px; }
-  :is(#ohlc-chart, #all-bond-chart, #spread-chart) .chart-date-label { font-size: 13px; }
+  :is(#ohlc-chart, #all-bond-chart, #spread-chart, #triad-10y-chart) .chart-date-label { font-size: 13px; }
   .ohlc-toolbar { display: grid; grid-template-columns: 1fr; align-items: stretch; gap: 10px; }
   .ohlc-mode-group,
   .ohlc-window-group,
@@ -5043,6 +5070,11 @@ JS = """
   const spreadResult = document.getElementById("spread-result");
   const spreadChart = document.getElementById("spread-chart");
   const spreadTooltip = document.getElementById("spread-tooltip");
+  const triad10yChart = document.getElementById("triad-10y-chart");
+  const triad10yRange = document.getElementById("triad-10y-range");
+  const triad10ySummary = document.getElementById("triad-10y-summary");
+  const triad10yTooltip = document.getElementById("triad-10y-tooltip");
+  const triad10yWindows = Array.from(document.querySelectorAll(".triad-10y-window"));
   const allBondCountrySelect = document.getElementById("all-bond-country-select");
   const allBondModeButtons = Array.from(document.querySelectorAll(".all-bond-mode"));
   const allBondWindowButtons = Array.from(document.querySelectorAll(".all-bond-window"));
@@ -5071,6 +5103,7 @@ JS = """
   const customRangeByKey = {};
   let dragStart = null;
   let spreadMode = "30";
+  let triad10yWindow = 30;
   let allBondMode = "grouped";
   let allBondWindow = "90";
   const hiddenAllBondKeys = new Set();
@@ -5423,7 +5456,7 @@ JS = """
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
   const syncSharedCrosshairs = () => {
-    document.querySelectorAll(".move-crosshair,.candle-crosshair,.spread-crosshair,.curve-crosshair,.all-bond-crosshair").forEach((line) => {
+    document.querySelectorAll(".move-crosshair,.candle-crosshair,.spread-crosshair,.curve-crosshair,.all-bond-crosshair,.triad-10y-crosshair").forEach((line) => {
       line.setAttribute("opacity", sharedHoverDate && line.getAttribute("data-hover-date") === sharedHoverDate ? "1" : "0");
     });
   };
@@ -6313,6 +6346,110 @@ JS = """
     });
   };
 
+  const triad10yPairs = [
+    { label: "中−日", first: 0, second: 1, color: "#2457a6" },
+    { label: "中−美", first: 0, second: 2, color: "#b36b00" },
+    { label: "日−美", first: 1, second: 2, color: "#087443" },
+  ];
+
+  const renderTriad10y = () => {
+    if (!triad10yChart) return;
+    if (triad10yTooltip) triad10yTooltip.style.display = "none";
+    const height = 260;
+    const width = chartWidth(triad10yChart, height);
+    const cutoff = triad10yChart.dataset.cutoff;
+    const quotes = ["CN_10Y", "JP_10Y", "US_10Y"].map((key) => new Map(
+      (ohlcData[key]?.ohlc || [])
+        .filter((row) => row.date <= cutoff && dateMs(row.date) !== null
+          && row.close != null && row.close !== "" && Number.isFinite(Number(row.close)))
+        .map((row) => [row.date, Number(row.close)])
+    ));
+    const dates = [...quotes[0].keys()].filter((day) => quotes[1].has(day) && quotes[2].has(day)).sort();
+    if (!dates.length) {
+      triad10yRange.textContent = "暂无三国同日可比较的 10 年期国债收益率。";
+      triad10ySummary.innerHTML = "";
+      triad10yChart.innerHTML = "";
+      return;
+    }
+
+    const end = dates[dates.length - 1];
+    const endMs = dateMs(end);
+    const cutoffMs = endMs - triad10yWindow * dayMs;
+    const baseIndex = triad10yWindow === 1 ? dates.length - 2
+      : dates.reduce((index, day, i) => dateMs(day) <= cutoffMs ? i : index, -1);
+    const visible = dates.slice(Math.max(0, baseIndex));
+    const start = visible[0];
+    const startMs = dateMs(start);
+    const rows = visible.map((day) => {
+      const yields = quotes.map((quote) => quote.get(day));
+      const spreads = triad10yPairs.map(({ first, second }) => (yields[first] - yields[second]) * 100);
+      return { day, yields, spreads };
+    });
+    const initial = rows[0].spreads;
+    const current = rows[rows.length - 1].spreads;
+    triad10yRange.textContent = `${start === end ? end : `${start} 至 ${end}`} · ${rows.length} 个共同报价日 · 1D 比较最近两个共同报价日`;
+    const bp = (value) => `${signed(Math.round(value * 10) / 10, 1)}bp`;
+    triad10ySummary.innerHTML = triad10yPairs.map(({ label, color }, i) => (
+      `<div><span><i class="all-bond-swatch" style="--swatch:${color}"></i>${label}</span>`
+      + `<b>${bp(current[i])}</b><small>区间变化 ${rows.length > 1 ? bp(current[i] - initial[i]) : "暂无前值"}</small></div>`
+    )).join("");
+
+    const margin = { left: 60, right: 22, top: 28, bottom: 42 };
+    const right = width - margin.right;
+    const bottom = height - margin.bottom;
+    const x = (day) => start === end ? (margin.left + right) / 2
+      : margin.left + (dateMs(day) - startMs) / (endMs - startMs) * (right - margin.left);
+    const values = rows.flatMap((row) => row.spreads);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const padding = Math.max(2, (max - min) * .08);
+    const y = (value) => margin.top + (max + padding - value) / (max - min + 2 * padding) * (bottom - margin.top);
+    const grid = yTicks(min - padding, max + padding).map((tick) => (
+      `<line x1="${margin.left}" x2="${right}" y1="${y(tick)}" y2="${y(tick)}" stroke="#e5e9ef" />`
+      + `<text x="${margin.left - 8}" y="${y(tick) + 4}" text-anchor="end" fill="#66717d" font-size="11">${tick.toFixed(0)}</text>`
+    )).join("");
+    const axes = renderDateAxis(visible, x, margin.top, bottom);
+    const lines = triad10yPairs.map(({ color }, i) => {
+      const points = rows.map((row) => `${x(row.day).toFixed(2)},${y(row.spreads[i]).toFixed(2)}`);
+      const marks = (rows.length === 2 ? points : points.slice(-1)).map((point) => {
+        const [cx, cy] = point.split(",");
+        return `<circle cx="${cx}" cy="${cy}" r="3" fill="${color}" />`;
+      }).join("");
+      return `<polyline points="${points.join(" ")}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linejoin="round" />${marks}`;
+    }).join("");
+    const hits = rows.map((row, i) => {
+      const xx = x(row.day);
+      const left = i ? (x(rows[i - 1].day) + xx) / 2 : margin.left;
+      const edge = i < rows.length - 1 ? (xx + x(rows[i + 1].day)) / 2 : right;
+      return `<g class="triad-10y-hit" data-index="${i}">`
+        + `<line class="triad-10y-crosshair" data-hover-date="${esc(row.day)}" x1="${xx}" x2="${xx}" y1="${margin.top}" y2="${bottom}" stroke="#98a2b3" opacity="0" />`
+        + `<rect x="${left}" y="${margin.top}" width="${edge - left}" height="${bottom - margin.top}" fill="transparent" /></g>`;
+    }).join("");
+    triad10yChart.innerHTML = `<rect width="${width}" height="${height}" fill="#fff" />`
+      + `<text x="${margin.left}" y="15" fill="#66717d" font-size="11">利差（bp）</text>${grid}${axes}${lines}${hits}`;
+    syncSharedCrosshairs();
+    triad10yChart.querySelectorAll(".triad-10y-hit").forEach((node) => {
+      const row = rows[Number(node.dataset.index)];
+      const show = (event) => {
+        setSharedHoverDate(row.day);
+        if (!triad10yTooltip) return;
+        const bounds = triad10yChart.parentElement.getBoundingClientRect();
+        triad10yTooltip.style.display = "block";
+        triad10yTooltip.style.left = `${clamp(event.clientX - bounds.left + 12, 4, Math.max(4, bounds.width - 232))}px`;
+        triad10yTooltip.style.top = `${clamp(event.clientY - bounds.top - 100, 4, Math.max(4, bounds.height - 132))}px`;
+        triad10yTooltip.innerHTML = `<strong>${esc(chartDateText(row.day))}</strong>`
+          + `<div>中 ${fmt(row.yields[0])}% · 日 ${fmt(row.yields[1])}% · 美 ${fmt(row.yields[2])}%</div>`
+          + triad10yPairs.map(({ label }, i) => `<div class="tenor-row"><span>${label}</span><b>${bp(row.spreads[i])}</b></div>`).join("");
+      };
+      node.addEventListener("pointermove", show);
+      node.addEventListener("click", show);
+      node.addEventListener("pointerleave", () => {
+        setSharedHoverDate(null);
+        if (triad10yTooltip) triad10yTooltip.style.display = "none";
+      });
+    });
+  };
+
   const initAllBondChart = () => {
     if (!allBondCountrySelect || !spreadData.length) return;
     allBondCountrySelect.innerHTML = spreadData.map((country) => `<option value="${esc(country.code)}">${esc(country.name)}</option>`).join("");
@@ -6912,9 +7049,22 @@ JS = """
     rerenderCurrent();
     renderAllBondChart();
     renderSpread();
+    renderTriad10y();
+  });
+  triad10yWindows.forEach((button) => {
+    button.addEventListener("click", () => {
+      triad10yWindow = Number(button.dataset.triad10yWindow);
+      triad10yWindows.forEach((candidate) => {
+        const active = candidate === button;
+        candidate.classList.toggle("active", active);
+        candidate.setAttribute("aria-pressed", String(active));
+      });
+      renderTriad10y();
+    });
   });
   initSpreadCalculator();
   initAllBondChart();
+  renderTriad10y();
   render(defaultOhlcKey, { scroll: false });
 })();
 """
