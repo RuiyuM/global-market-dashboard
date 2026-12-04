@@ -4224,6 +4224,9 @@ def render_html(snapshot: dict[str, Any]) -> str:
             f'<svg id="triad-10y-chart" viewBox="0 0 980 260" data-cutoff="{triad_10y_cutoff}" role="img" aria-label="中日美10年期国债利差走势，单位基点"></svg>',
             '<div class="chart-tooltip all-bond-tooltip" id="triad-10y-tooltip"></div>',
             "</div>",
+            '<h3 class="triad-10y-volatility-heading">各国 10 年期国债收益率波动率</h3>',
+            '<p class="all-bond-coverage">按各国自己的报价日，取相邻两次收益率绝对变动的平均值。</p>',
+            '<div id="triad-10y-volatility" class="triad-10y-summary" aria-live="polite"></div>',
             "</section>",
             '<section class="panel spread-panel" id="spread-panel">',
             "<h2>利差计算</h2>",
@@ -4735,6 +4738,7 @@ th:first-child, td:first-child { text-align: left; }
 .triad-10y-summary span > small { margin-left: auto; white-space: nowrap; }
 .triad-10y-summary b { font-size: 15px; }
 .triad-10y-summary small { color: var(--muted); font-size: 11px; }
+.triad-10y-volatility-heading { font-size: 14px; margin: 14px 0 4px; }
 #triad-10y-chart { display: block; width: 100%; height: min(38vw, 300px); min-height: 240px; }
 .all-bond-chart-shell { min-height: 270px; }
 #all-bond-chart { display: block; width: 100%; height: min(42vw, 340px); min-height: 260px; }
@@ -5074,6 +5078,7 @@ JS = """
   const triad10yChart = document.getElementById("triad-10y-chart");
   const triad10yRange = document.getElementById("triad-10y-range");
   const triad10ySummary = document.getElementById("triad-10y-summary");
+  const triad10yVolatility = document.getElementById("triad-10y-volatility");
   const triad10yTooltip = document.getElementById("triad-10y-tooltip");
   const triad10yWindows = Array.from(document.querySelectorAll(".triad-10y-window"));
   const allBondCountrySelect = document.getElementById("all-bond-country-select");
@@ -6352,6 +6357,19 @@ JS = """
     { label: "中−美", first: 0, second: 2, color: "#b36b00" },
     { label: "日−美", first: 1, second: 2, color: "#087443" },
   ];
+  const triad10yCountries = [
+    { key: "CN_10Y", name: "中国" },
+    { key: "JP_10Y", name: "日本" },
+    { key: "US_10Y", name: "美国" },
+  ];
+
+  const triad10yWindowDates = (dates) => {
+    if (triad10yWindow === 1 || dates.length < 2) return dates.slice(-2);
+    const end = dates[dates.length - 1];
+    const cutoffMs = dateMs(end) - triad10yWindow * dayMs;
+    const base = dates.reduce((index, day, i) => dateMs(day) <= cutoffMs ? i : index, 0);
+    return dates.slice(base);
+  };
 
   const renderTriad10y = () => {
     if (!triad10yChart) return;
@@ -6359,12 +6377,25 @@ JS = """
     const height = 260;
     const width = chartWidth(triad10yChart, height);
     const cutoff = triad10yChart.dataset.cutoff;
-    const quotes = ["CN_10Y", "JP_10Y", "US_10Y"].map((key) => new Map(
+    const quotes = triad10yCountries.map(({ key }) => new Map(
       (ohlcData[key]?.ohlc || [])
         .filter((row) => row.date <= cutoff && dateMs(row.date) !== null
           && row.close != null && row.close !== "" && Number.isFinite(Number(row.close)))
         .map((row) => [row.date, Number(row.close)])
     ));
+    if (triad10yVolatility) {
+      triad10yVolatility.innerHTML = triad10yCountries.map(({ name }, i) => {
+        const ownDays = triad10yWindowDates([...quotes[i].keys()].sort());
+        const first = ownDays[0];
+        const last = ownDays[ownDays.length - 1];
+        const dates = first && last ? (first === last ? last : `${first} 至 ${last}`) : "暂无报价";
+        const total = ownDays.slice(1).reduce(
+          (sum, day, j) => sum + Math.abs(quotes[i].get(day) - quotes[i].get(ownDays[j])), 0
+        );
+        const volatility = ownDays.length > 1 ? `${(total * 100 / (ownDays.length - 1)).toFixed(1)}bp` : "样本不足";
+        return `<div><span>${name}<small>${triad10yWindow}D</small></span><b>${volatility}</b><small>${dates}</small></div>`;
+      }).join("");
+    }
     const dates = [...quotes[0].keys()].filter((day) => quotes[1].has(day) && quotes[2].has(day)).sort();
     if (!dates.length) {
       triad10yRange.textContent = "暂无三国同日可比较的 10 年期国债收益率。";
@@ -6375,10 +6406,7 @@ JS = """
 
     const end = dates[dates.length - 1];
     const endMs = dateMs(end);
-    const cutoffMs = endMs - triad10yWindow * dayMs;
-    const baseIndex = triad10yWindow === 1 ? dates.length - 2
-      : dates.reduce((index, day, i) => dateMs(day) <= cutoffMs ? i : index, -1);
-    const visible = dates.slice(Math.max(0, baseIndex));
+    const visible = triad10yWindowDates(dates);
     const start = visible[0];
     const startMs = dateMs(start);
     const rows = visible.map((day) => {
@@ -6389,19 +6417,13 @@ JS = """
     const initial = rows[0].spreads;
     const current = rows[rows.length - 1].spreads;
     triad10yRange.textContent = `${start === end ? end : `${start} 至 ${end}`} · ${rows.length} 个共同报价日`
-      + (triad10yWindow === 1 ? " · 1D 比较最近两个共同报价日" : "")
-      + " · 波动率为日均绝对变动";
+      + (triad10yWindow === 1 ? " · 1D 比较最近两个共同报价日" : "");
     const bp = (value) => `${signed(Math.round(value * 10) / 10, 1)}bp`;
     const intervals = rows.length - 1;
-    triad10ySummary.innerHTML = triad10yPairs.map(({ label, color }, i) => {
-      const totalAbsMove = rows.slice(1).reduce(
-        (sum, row, index) => sum + Math.abs(row.spreads[i] - rows[index].spreads[i]), 0
-      );
-      const volatility = intervals ? `${(totalAbsMove / intervals).toFixed(1)}bp` : "暂无前值";
-      return `<div><span><i class="all-bond-swatch" style="--swatch:${color}"></i>${label}<small>${triad10yWindow}D 变化</small></span>`
-        + `<b>${intervals ? bp(current[i] - initial[i]) : "暂无前值"}</b><small>最新利差 ${bp(current[i])}</small>`
-        + `<small>波动率 ${volatility}</small></div>`;
-    }).join("");
+    triad10ySummary.innerHTML = triad10yPairs.map(({ label, color }, i) => (
+      `<div><span><i class="all-bond-swatch" style="--swatch:${color}"></i>${label}<small>${triad10yWindow}D 变化</small></span>`
+      + `<b>${intervals ? bp(current[i] - initial[i]) : "暂无前值"}</b><small>最新利差 ${bp(current[i])}</small></div>`
+    )).join("");
 
     const margin = { left: 60, right: 22, top: 28, bottom: 42 };
     const right = width - margin.right;
