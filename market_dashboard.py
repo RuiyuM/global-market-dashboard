@@ -4732,6 +4732,7 @@ th:first-child, td:first-child { text-align: left; }
 .triad-10y-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; margin-bottom: 10px; }
 .triad-10y-summary > div { display: grid; gap: 3px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-variant-numeric: tabular-nums; }
 .triad-10y-summary span { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.triad-10y-summary span > small { margin-left: auto; white-space: nowrap; }
 .triad-10y-summary b { font-size: 15px; }
 .triad-10y-summary small { color: var(--muted); font-size: 11px; }
 #triad-10y-chart { display: block; width: 100%; height: min(38vw, 300px); min-height: 240px; }
@@ -6390,8 +6391,8 @@ JS = """
     triad10yRange.textContent = `${start === end ? end : `${start} 至 ${end}`} · ${rows.length} 个共同报价日 · 1D 比较最近两个共同报价日`;
     const bp = (value) => `${signed(Math.round(value * 10) / 10, 1)}bp`;
     triad10ySummary.innerHTML = triad10yPairs.map(({ label, color }, i) => (
-      `<div><span><i class="all-bond-swatch" style="--swatch:${color}"></i>${label}</span>`
-      + `<b>${bp(current[i])}</b><small>区间变化 ${rows.length > 1 ? bp(current[i] - initial[i]) : "暂无前值"}</small></div>`
+      `<div><span><i class="all-bond-swatch" style="--swatch:${color}"></i>${label}<small>${triad10yWindow}D 变化</small></span>`
+      + `<b>${rows.length > 1 ? bp(current[i] - initial[i]) : "暂无前值"}</b><small>最新利差 ${bp(current[i])}</small></div>`
     )).join("");
 
     const margin = { left: 60, right: 22, top: 28, bottom: 42 };
