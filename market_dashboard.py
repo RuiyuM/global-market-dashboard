@@ -6388,12 +6388,20 @@ JS = """
     });
     const initial = rows[0].spreads;
     const current = rows[rows.length - 1].spreads;
-    triad10yRange.textContent = `${start === end ? end : `${start} 至 ${end}`} · ${rows.length} 个共同报价日 · 1D 比较最近两个共同报价日`;
+    triad10yRange.textContent = `${start === end ? end : `${start} 至 ${end}`} · ${rows.length} 个共同报价日`
+      + (triad10yWindow === 1 ? " · 1D 比较最近两个共同报价日" : "")
+      + " · 波动率为日均绝对变动";
     const bp = (value) => `${signed(Math.round(value * 10) / 10, 1)}bp`;
-    triad10ySummary.innerHTML = triad10yPairs.map(({ label, color }, i) => (
-      `<div><span><i class="all-bond-swatch" style="--swatch:${color}"></i>${label}<small>${triad10yWindow}D 变化</small></span>`
-      + `<b>${rows.length > 1 ? bp(current[i] - initial[i]) : "暂无前值"}</b><small>最新利差 ${bp(current[i])}</small></div>`
-    )).join("");
+    const intervals = rows.length - 1;
+    triad10ySummary.innerHTML = triad10yPairs.map(({ label, color }, i) => {
+      const totalAbsMove = rows.slice(1).reduce(
+        (sum, row, index) => sum + Math.abs(row.spreads[i] - rows[index].spreads[i]), 0
+      );
+      const volatility = intervals ? `${(totalAbsMove / intervals).toFixed(1)}bp` : "暂无前值";
+      return `<div><span><i class="all-bond-swatch" style="--swatch:${color}"></i>${label}<small>${triad10yWindow}D 变化</small></span>`
+        + `<b>${intervals ? bp(current[i] - initial[i]) : "暂无前值"}</b><small>最新利差 ${bp(current[i])}</small>`
+        + `<small>波动率 ${volatility}</small></div>`;
+    }).join("");
 
     const margin = { left: 60, right: 22, top: 28, bottom: 42 };
     const right = width - margin.right;

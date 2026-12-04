@@ -103,18 +103,23 @@ assert.match(range.textContent, /2026-11-03 至 2026-12-03 · 4 个共同报价�
 assert.match(summary.innerHTML, /中−日<small>30D 变化<\/small><\/span><b>-110\.0bp<\/b><small>最新利差 -110\.0bp/);
 assert.match(summary.innerHTML, /中−美<small>30D 变化<\/small><\/span><b>-50\.0bp<\/b><small>最新利差 -350\.0bp/);
 assert.match(summary.innerHTML, /日−美<small>30D 变化<\/small><\/span><b>\+60\.0bp<\/b><small>最新利差 -240\.0bp/);
+const volatility = () => [...summary.innerHTML.matchAll(/<small>波动率 ([\d.]+)bp<\/small>/g)].map(match => match[1]);
+assert.deepEqual(volatility(), ["36.7", "16.7", "53.3"]);
 assert.equal((chart.innerHTML.match(/<polyline/g) || []).length, 3);
 assert.doesNotMatch(chart.innerHTML, /data-hover-date="2026-11-26"|data-hover-date="2026-12-04"/);
 buttons[0].click();
 assert.match(range.textContent, /2026-12-02 至 2026-12-03 · 2 个共同报价日/);
 assert.match(summary.innerHTML, /1D 变化<\/small><\/span><b>-10\.0bp<\/b><small>最新利差 -110\.0bp/);
 assert.match(summary.innerHTML, /1D 变化<\/small><\/span><b>\+0\.0bp<\/b><small>最新利差 -350\.0bp/);
+assert.deepEqual(volatility(), ["10.0", "0.0", "10.0"]);
 assert.equal(buttons[0].attributes["aria-pressed"], "true");
 assert.equal(buttons[2].attributes["aria-pressed"], "false");
 buttons[1].click();
 assert.match(range.textContent, /2026-11-25 至 2026-12-03 · 3 个共同报价日/);
+assert.deepEqual(volatility(), ["5.0", "25.0", "30.0"]);
 buttons[3].click();
 assert.match(range.textContent, /2026-09-04 至 2026-12-03 · 5 个共同报价日/);
+assert.equal(volatility()[0], "52.5");
 """
     result = subprocess.run(["node", "-"], input=setup + JS + checks, text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
