@@ -245,6 +245,8 @@ def test_spread_calculator_is_separate_interactive_block() -> None:
     assert 'data-spread-window="30"' in html
     assert 'data-spread-window="60"' in html
     assert 'data-spread-window="90"' in html
+    assert 'data-spread-window="1Y"' in html
+    assert 'data-spread-window="3Y"' in html
     assert 'data-spread-window="1"' not in html
     assert 'data-spread-window="7"' not in html
     assert 'id="spread-start-date"' in html
@@ -323,7 +325,7 @@ def test_all_bond_tenors_chart_is_interactive_and_uses_exact_date_values() -> No
     assert "const requiredCoverage = Math.max(1, Math.ceil(windowDates.length * 0.8));" in JS
     assert "const stableMembers = rankedMembers.filter" in JS
     assert "memberValues: Object.fromEntries" in JS
-    assert "const startDate = allBondWindowStart(endDate, allBondWindow);" in JS
+    assert "const startDate = bondWindowStart(endDate, allBondWindow);" in JS
     assert "const groupedEndpointPair = (item, startDate, endDate) =>" in JS
     assert "窗口内稳定期限等权平均" in JS
     assert "memberMaps.every" not in JS
@@ -337,7 +339,7 @@ def test_all_bond_tenors_chart_is_interactive_and_uses_exact_date_values() -> No
     assert 'groupedMatrixRow("最新共同日价差", dates, visibleBonds, "end")' in JS
     assert '<span>窗口</span><span>长-中</span><span>中-短</span>' in JS
     assert '<span>长-短</span>' not in JS
-    assert 'groupedMatrixRow(`${allBondWindowLabel(allBondWindow)}变化`, dates, visibleBonds, "delta")' in JS
+    assert 'groupedMatrixRow(`${bondWindowLabel(allBondWindow)}变化`, dates, visibleBonds, "delta")' in JS
     assert '当日${esc(label)}：${Number(first.close).toFixed(4)}% - ${Number(second.close).toFixed(4)}%' in JS
     assert "const renderAllBondChart = () =>" in JS
     assert "const exactByDate = new Map" in JS

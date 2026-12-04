@@ -132,6 +132,55 @@ assert.equal(volatility()[0], "32.0");
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node is required for JavaScript behavior checks")
+def test_spread_year_buttons_use_calendar_years_and_keep_actual_quote_dates() -> None:
+    setup = """
+const assert = require("node:assert/strict");
+const element = (dataset = {}) => ({
+  dataset, style: {}, classList: { toggle() {} },
+  querySelectorAll() { return []; },
+  addEventListener(event, callback) { this[event] = callback; },
+});
+const dates = ["2021-02-26", "2021-03-01", "2022-11-09", "2023-02-27", "2023-02-28", "2024-02-29"];
+const series = base => ({ ohlc: dates.map((date, i) => ({date, close: base + i/10})) });
+const ids = {
+  "ohlc-chart": element(),
+  "spread-country-select": element(),
+  "spread-long-select": element(),
+  "spread-short-select": element(),
+  "spread-result": element(),
+  "spread-chart": element(),
+  "spread-data": { textContent: JSON.stringify([{ code:"US", name:"美国", bonds:[
+    { key:"fixture2Y", tenor:"2Y", tenorMonths:24 },
+    { key:"fixture10Y", tenor:"10Y", tenorMonths:120 },
+  ] }]) },
+  "ohlc-data": { textContent: JSON.stringify({ fixture2Y:series(2), fixture10Y:series(4) }) },
+};
+const buttons = ["30", "1Y", "3Y"].map(spreadWindow => element({ spreadWindow }));
+globalThis.document = {
+  getElementById(id) { return ids[id] || null; },
+  querySelector() { return null; },
+  querySelectorAll(s) { return s === ".spread-window" ? buttons : []; },
+};
+globalThis.window = { addEventListener() {} };
+"""
+    checks = r"""
+const summary = ids["spread-result"];
+const chart = ids["spread-chart"];
+assert.match(summary.textContent, /30D｜2021-02-26/);
+buttons[1].click();
+assert.match(summary.textContent, /1Y｜2023-02-28 \+200\.0bp -> 2024-02-29/);
+assert.equal((chart.innerHTML.match(/data-hover-date=/g) || []).length, 2);
+buttons[2].click();
+assert.match(summary.textContent, /3Y｜2021-03-01 \+200\.0bp -> 2024-02-29/);
+assert.equal((chart.innerHTML.match(/data-hover-date=/g) || []).length, 5);
+buttons[0].click();
+assert.match(summary.textContent, /30D｜2021-02-26/);
+"""
+    result = subprocess.run(["node", "-"], input=setup + JS + checks, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is required for JavaScript behavior checks")
 def test_all_bond_years_display_real_coverage_and_break_missing_lines() -> None:
     # Exercise the actual widget callbacks against a small, deliberately gapped country.
     setup = """

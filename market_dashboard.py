@@ -4238,6 +4238,8 @@ def render_html(snapshot: dict[str, Any]) -> str:
             '<button type="button" class="spread-window active" data-spread-window="30">30D</button>',
             '<button type="button" class="spread-window" data-spread-window="60">60D</button>',
             '<button type="button" class="spread-window" data-spread-window="90">90D</button>',
+            '<button type="button" class="spread-window" data-spread-window="1Y">1Y</button>',
+            '<button type="button" class="spread-window" data-spread-window="3Y">3Y</button>',
             "</div>",
             '<div class="date-tools spread-date-tools">',
             '<label>区间 <input type="date" id="spread-start-date"></label>',
@@ -6088,9 +6090,9 @@ JS = """
   }).filter(Boolean);
 
   const allBondDayMs = 24 * 60 * 60 * 1000;
-  const allBondWindowLabel = (window) => window.endsWith("Y") ? window : `${window}D`;
+  const bondWindowLabel = (window) => window.endsWith("Y") ? window : `${window}D`;
 
-  const allBondWindowStart = (endDate, window) => {
+  const bondWindowStart = (endDate, window) => {
     const endMs = dateMs(endDate);
     if (!Number.isFinite(endMs)) return "";
     if (!window.endsWith("Y")) {
@@ -6113,7 +6115,7 @@ JS = """
     });
     const allDates = [...new Set(tenorBonds.flatMap((bond) => bond.rows.map((row) => row.date)))].sort();
     const endDate = allDates[allDates.length - 1] || "";
-    const startDate = allBondWindowStart(endDate, allBondWindow);
+    const startDate = bondWindowStart(endDate, allBondWindow);
     const dates = allDates.filter((day) => day >= startDate);
     const windowBonds = tenorBonds.map((bond) => ({ ...bond, rows: bond.rows.filter((row) => row.date >= startDate) }));
     const bonds = allBondMode === "grouped" ? buildAllBondGroups(windowBonds, dates) : windowBonds;
@@ -6130,7 +6132,7 @@ JS = """
       return;
     }
     const plotted = [...new Set(visibleBonds.flatMap((bond) => bond.rows.map((row) => row.date)))].sort();
-    const requested = `所选 ${allBondWindowLabel(allBondWindow)}｜${allBondDateRange(startDate, endDate)}`;
+    const requested = `所选 ${bondWindowLabel(allBondWindow)}｜${allBondDateRange(startDate, endDate)}`;
     if (!plotted.length) {
       allBondCoverage.textContent = `${requested}｜${visibleBonds.length ? "所选期限在此窗口无数据" : "未选择显示期限"}`;
       return;
@@ -6206,15 +6208,15 @@ JS = """
   const renderGroupedBondSummary = ({ country, dates, startDate, endDate, visibleBonds }) => {
     if (!allBondSummary) return;
     const horizonRows = ["90", "60", "30", "7"].map((window) => {
-      const cutoff = allBondWindowStart(endDate, window);
+      const cutoff = bondWindowStart(endDate, window);
       if (cutoff <= startDate) return "";
-      return groupedMatrixRow(`${allBondWindowLabel(window)}变化`, dates.filter((day) => day >= cutoff), visibleBonds, "delta");
+      return groupedMatrixRow(`${bondWindowLabel(window)}变化`, dates.filter((day) => day >= cutoff), visibleBonds, "delta");
     }).join("");
     allBondSummary.innerHTML = `<div class="all-bond-summary-title">${esc(country?.name || "")}｜窗口内稳定期限等权平均｜价差单位 bp</div>`
       + `<div class="all-bond-spread-matrix">`
       + `<div class="all-bond-matrix-row all-bond-matrix-head"><span>窗口</span><span>长-中</span><span>中-短</span></div>`
       + groupedMatrixRow("最新共同日价差", dates, visibleBonds, "end")
-      + groupedMatrixRow(`${allBondWindowLabel(allBondWindow)}变化`, dates, visibleBonds, "delta")
+      + groupedMatrixRow(`${bondWindowLabel(allBondWindow)}变化`, dates, visibleBonds, "delta")
       + horizonRows
       + `</div>`;
   };
@@ -6601,13 +6603,16 @@ JS = """
         domainEnd: chartRows[chartRows.length - 1]?.date || exact?.date || ""
       };
     }
-    const windowSize = Number(spreadMode || 30);
-    const selected = rows.slice(-Math.min(rows.length, windowSize + 1));
+    const end = rows[rows.length - 1];
+    const calendarStart = spreadMode.endsWith("Y") ? bondWindowStart(end.date, spreadMode) : "";
+    const selected = calendarStart
+      ? rows.filter((row) => row.date >= calendarStart)
+      : rows.slice(-(Number(spreadMode) + 1));
     return {
       rows: selected,
       start: selected[0] || null,
-      end: selected[selected.length - 1] || null,
-      label: `${windowSize}D`,
+      end,
+      label: bondWindowLabel(spreadMode),
       domainStart: selected[0]?.date || "",
       domainEnd: selected[selected.length - 1]?.date || ""
     };
@@ -6703,19 +6708,22 @@ JS = """
     }).join("");
     const dateAxis = renderDateAxis(rows.map((row) => row.date), xForDate, margin.top, height - margin.bottom,
       useDateDomain ? { start: domainStart, end: domainEnd } : null);
-    const longDots = rows.map((row, index) => (
+    const markerRows = rows.length <= 120 ? rows : [];
+    const longDots = markerRows.map((row, index) => (
       `<circle cx="${x(index).toFixed(2)}" cy="${y(row.longClose).toFixed(2)}" r="2.2" fill="#2457a6"><title>${esc(row.date)} 长端 ${fmt(row.longClose)}%</title></circle>`
     )).join("");
-    const shortDots = rows.map((row, index) => (
+    const shortDots = markerRows.map((row, index) => (
       `<circle cx="${x(index).toFixed(2)}" cy="${y(row.shortClose).toFixed(2)}" r="2.2" fill="#9a5b00"><title>${esc(row.date)} 短端 ${fmt(row.shortClose)}%</title></circle>`
     )).join("");
     const hitW = useDateDomain ? Math.max(10, Math.min(36, innerW / Math.max(1, rows.length))) : Math.max(12, xStep);
-    const hits = rows.map((row, index) => (
-      `<g class="spread-hit" data-index="${index}">`
-      + `<line class="spread-crosshair" data-hover-date="${esc(row.date)}" x1="${x(index).toFixed(2)}" x2="${x(index).toFixed(2)}" y1="${margin.top}" y2="${height - margin.bottom}" stroke="#98a2b3" stroke-width="1" opacity="0" />`
-      + `<rect x="${(x(index) - hitW / 2).toFixed(2)}" y="${margin.top}" width="${hitW.toFixed(2)}" height="${innerH}" fill="transparent" />`
-      + `</g>`
-    )).join("");
+    const hits = rows.map((row, index) => {
+      const xx = x(index);
+      const left = Math.max(xx - hitW / 2, index ? (x(index - 1) + xx) / 2 : margin.left);
+      const right = Math.min(xx + hitW / 2, index < rows.length - 1 ? (x(index + 1) + xx) / 2 : width - margin.right);
+      return `<g class="spread-hit" data-index="${index}">`
+        + `<line class="spread-crosshair" data-hover-date="${esc(row.date)}" x1="${xx.toFixed(2)}" x2="${xx.toFixed(2)}" y1="${margin.top}" y2="${height - margin.bottom}" stroke="#98a2b3" stroke-width="1" opacity="0" />`
+        + `<rect x="${left.toFixed(2)}" y="${margin.top}" width="${(right - left).toFixed(2)}" height="${innerH}" fill="transparent" /></g>`;
+    }).join("");
     spreadChart.innerHTML = `<rect width="${width}" height="${height}" fill="#fff" />`
       + grid
       + dateAxis
