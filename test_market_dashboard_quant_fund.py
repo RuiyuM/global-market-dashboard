@@ -4,6 +4,9 @@
 from __future__ import annotations
 
 import re
+from xml.etree import ElementTree
+
+import pytest
 
 from market_dashboard import (
     public_market_snapshot,
@@ -164,3 +167,32 @@ def test_quant_fund_large_curve_spaces_week_labels_inside_the_viewbox() -> None:
     assert height - max(y_values) >= 23
     assert "2026-04-06 周一" in html
     assert "周一 · 15周" in html
+
+
+@pytest.mark.parametrize(
+    ("returns", "highest_index", "highest_text", "latest_text"),
+    [
+        ([0, 2, 1], 1, "+2.00%", "+1.00%"),
+        ([-3, -1, -2], 1, "-1.00%", "-2.00%"),
+        ([2, 2, 1, 2], 3, "+2.00%", "+2.00%"),
+    ],
+)
+def test_quant_fund_large_curve_labels_the_highest_and_latest_points(
+    returns: list[float], highest_index: int, highest_text: str, latest_text: str,
+) -> None:
+    points = [{"date": f"2026-04-{day:02d}", "pct": value} for day, value in enumerate(returns, 1)]
+    chart = ElementTree.fromstring(render_quant_curve(points, large=True))
+    labels = chart.findall("./div[@class='quant-return-labels']/div")
+    assert [label.findtext("span") for label in labels] == ["最高收益", "当前收益"]
+    assert [label.findtext("strong") for label in labels] == [highest_text, latest_text]
+    assert [label.find("time").get("datetime") for label in labels] == [
+        points[highest_index]["date"], points[-1]["date"],
+    ]
+
+    curve = chart.find("svg")
+    point_marks = curve.findall("circle[@class='quant-detail-dot']")
+    for name, index in (("highest", highest_index), ("latest", -1)):
+        marker = curve.find(f"circle[@class='quant-{name}-dot']")
+        assert (marker.get("cx"), marker.get("cy")) == (point_marks[index].get("cx"), point_marks[index].get("cy"))
+
+    assert "quant-return-labels" not in render_quant_curve(points)

@@ -3181,8 +3181,11 @@ def render_quant_curve(points: list[dict[str, Any]], *, large: bool = False) -> 
         chart_top = 34
         chart_bottom = 268
 
+        highest_index = max(range(len(values)), key=lambda index: (values[index][1], index))
+        highest_day, highest_value = values[highest_index]
+        latest_day, latest_value = values[-1]
         min_value = min(value for _, value in values)
-        max_value = max(value for _, value in values)
+        max_value = highest_value
         if min_value == max_value:
             min_value -= 1
             max_value += 1
@@ -3238,9 +3241,20 @@ def render_quant_curve(points: list[dict[str, Any]], *, large: bool = False) -> 
         )
         axis_dates = render_chart_date_axis(
             [(day, x) for (day, _), (x, _) in zip(values, coords)], chart_top, chart_bottom,
-            end_suffix=f" {values[-1][1]:+.2f}%",
+            end_suffix=f" {fmt_signed_pct(latest_value)}",
         )
+        highest_x, highest_y = coords[highest_index]
+        latest_x, latest_y = coords[-1]
         return (
+            '<div class="quant-curve-frame">'
+            '<div class="quant-return-labels">'
+            '<div class="quant-return-label quant-return-highest">'
+            f'<span>最高收益</span><strong>{fmt_signed_pct(highest_value)}</strong>'
+            f'<time datetime="{highest_day.isoformat()}">{highest_day:%m-%d}</time></div>'
+            '<div class="quant-return-label quant-return-latest">'
+            f'<span>当前收益</span><strong>{fmt_signed_pct(latest_value)}</strong>'
+            f'<time datetime="{latest_day.isoformat()}">{latest_day:%m-%d}</time></div>'
+            '</div>'
             f'<svg class="quant-curve quant-curve-large" viewBox="0 0 {width} {height}" role="img" aria-label="量化基金曲线">'
             f'<rect class="quant-chart-bg" x="0" y="0" width="{width}" height="{height}" />'
             f'{"".join(grid_lines)}'
@@ -3253,7 +3267,9 @@ def render_quant_curve(points: list[dict[str, Any]], *, large: bool = False) -> 
             f'<circle class="quant-dd-dot" cx="{max_dd_x:.2f}" cy="{max_dd_y:.2f}" r="4.2" />'
             f'<line class="quant-dd-callout" x1="{max_dd_x:.2f}" y1="{max_dd_y:.2f}" x2="{min(width - pad_x - 80, max_dd_x + 70):.2f}" y2="{min(chart_bottom - 28, max_dd_y + 28):.2f}" />'
             f'<text class="quant-dd-label" x="{min(width - pad_x - 132, max_dd_x + 76):.2f}" y="{min(chart_bottom - 30, max_dd_y + 32):.2f}">Max DD {max_dd_value:.2f}%</text>'
-            "</svg>"
+            f'<circle class="quant-highest-dot" cx="{highest_x:.2f}" cy="{highest_y:.2f}" r="7.8" />'
+            f'<circle class="quant-latest-dot" cx="{latest_x:.2f}" cy="{latest_y:.2f}" r="4.8" />'
+            "</svg></div>"
         )
 
     width = 220
@@ -4554,7 +4570,18 @@ h3 { margin: 0 0 10px; font-size: 15px; letter-spacing: 0; }
 .quant-card-meta { margin-top: 2px; color: var(--muted); font-size: 11px; }
 .quant-empty { display: flex; align-items: center; justify-content: center; height: 54px; color: var(--muted); font-size: 11px; border-top: 1px solid #f0f3f7; margin-top: 6px; }
 .quant-curve { width: 100%; height: 76px; display: block; margin-top: 4px; }
-.quant-curve-large { height: clamp(240px, 33vw, 360px); margin-top: 10px; background: #f8f6ee; border-radius: 6px; }
+.quant-curve-frame { margin-top: 10px; border-radius: 6px; background: #f8f6ee; }
+.quant-return-labels { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px 0; }
+.quant-return-label { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 10px; min-width: 104px; padding: 5px 10px; border: 1px solid #dfdfd3; border-radius: 6px; background: #fffdf7; font-variant-numeric: tabular-nums; }
+.quant-return-label span { grid-column: 1 / -1; display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; }
+.quant-return-label span::before { content: ""; width: 7px; height: 7px; border-radius: 50%; box-sizing: border-box; }
+.quant-return-highest { color: #8b4b2c; }
+.quant-return-highest span::before { border: 1.5px solid currentColor; }
+.quant-return-latest { color: #0f6b56; }
+.quant-return-latest span::before { background: currentColor; }
+.quant-return-label strong { font-size: 17px; line-height: 1.25; }
+.quant-return-label time { font-size: 11px; color: var(--muted); }
+.quant-curve-large { height: auto; max-height: 360px; margin-top: 0; border-radius: 0 0 6px 6px; }
 .quant-curve text { fill: var(--muted); font-size: 9px; font-weight: 650; }
 .quant-curve-large text { font-size: 11px; }
 .quant-zero { stroke: #e4e9f0; stroke-width: 1; }
@@ -4570,6 +4597,8 @@ h3 { margin: 0 0 10px; font-size: 15px; letter-spacing: 0; }
 .quant-dd-dot { fill: #bd3b2f; stroke: #f8f6ee; stroke-width: 2; }
 .quant-dd-callout { stroke: #a94439; stroke-width: 1.2; }
 .quant-dd-label { fill: #a94439; font-size: 12px; font-weight: 750; }
+.quant-highest-dot { fill: none; stroke: #a55733; stroke-width: 2.2; pointer-events: none; }
+.quant-latest-dot { fill: #0f6b56; stroke: #f8f6ee; stroke-width: 1.6; pointer-events: none; }
 .quant-chart-bg { fill: #f8f6ee; }
 .quant-detail-stack { display: grid; gap: 12px; margin-top: 12px; }
 .quant-detail-panel { display: none; scroll-margin-top: 16px; transition: border-color 120ms ease, box-shadow 120ms ease; }
