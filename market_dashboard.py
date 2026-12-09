@@ -3184,6 +3184,13 @@ def render_quant_curve(points: list[dict[str, Any]], *, large: bool = False) -> 
         highest_index = max(range(len(values)), key=lambda index: (values[index][1], index))
         highest_day, highest_value = values[highest_index]
         latest_day, latest_value = values[-1]
+        first_day, first_value = values[0]
+        elapsed_days = (latest_day - first_day).days
+        first_index_value = 100.0 + first_value
+        annualized_pct = None
+        if elapsed_days > 0 and first_index_value > 0:
+            period_pct = (latest_value - first_value) / first_index_value * 100
+            annualized_pct = period_pct * 365 / elapsed_days
         min_value = min(value for _, value in values)
         max_value = highest_value
         if min_value == max_value:
@@ -3254,6 +3261,9 @@ def render_quant_curve(points: list[dict[str, Any]], *, large: bool = False) -> 
             '<div class="quant-return-label quant-return-latest">'
             f'<span>当前收益</span><strong>{fmt_signed_pct(latest_value)}</strong>'
             f'<time datetime="{latest_day.isoformat()}">{latest_day:%m-%d}</time></div>'
+            '<div class="quant-return-label quant-return-annualized" title="区间收益率 × 365 ÷ 首末记录相隔的自然日数">'
+            f'<span>估算年化（非复利）</span><strong>{fmt_signed_pct(annualized_pct)}</strong>'
+            f'<small>{elapsed_days} 天</small></div>'
             '</div>'
             f'<svg class="quant-curve quant-curve-large" viewBox="0 0 {width} {height}" role="img" aria-label="量化基金曲线">'
             f'<rect class="quant-chart-bg" x="0" y="0" width="{width}" height="{height}" />'
@@ -4579,8 +4589,10 @@ h3 { margin: 0 0 10px; font-size: 15px; letter-spacing: 0; }
 .quant-return-highest span::before { border: 1.5px solid currentColor; }
 .quant-return-latest { color: #0f6b56; }
 .quant-return-latest span::before { background: currentColor; }
+.quant-return-annualized { color: #344d78; }
+.quant-return-annualized span::before { display: none; }
 .quant-return-label strong { font-size: 17px; line-height: 1.25; }
-.quant-return-label time { font-size: 11px; color: var(--muted); }
+.quant-return-label :is(time, small) { font-size: 11px; color: var(--muted); }
 .quant-curve-large { height: auto; max-height: 360px; margin-top: 0; border-radius: 0 0 6px 6px; }
 .quant-curve text { fill: var(--muted); font-size: 9px; font-weight: 650; }
 .quant-curve-large text { font-size: 11px; }

@@ -182,7 +182,7 @@ def test_quant_fund_large_curve_labels_the_highest_and_latest_points(
 ) -> None:
     points = [{"date": f"2026-04-{day:02d}", "pct": value} for day, value in enumerate(returns, 1)]
     chart = ElementTree.fromstring(render_quant_curve(points, large=True))
-    labels = chart.findall("./div[@class='quant-return-labels']/div")
+    labels = chart.findall("./div[@class='quant-return-labels']/div[time]")
     assert [label.findtext("span") for label in labels] == ["最高收益", "当前收益"]
     assert [label.findtext("strong") for label in labels] == [highest_text, latest_text]
     assert [label.find("time").get("datetime") for label in labels] == [
@@ -196,3 +196,27 @@ def test_quant_fund_large_curve_labels_the_highest_and_latest_points(
         assert (marker.get("cx"), marker.get("cy")) == (point_marks[index].get("cx"), point_marks[index].get("cy"))
 
     assert "quant-return-labels" not in render_quant_curve(points)
+
+
+@pytest.mark.parametrize(
+    ("start_pct", "end_pct", "end_date", "expected", "days"),
+    [
+        (20, 32, "2026-06-01", "+59.84%", 61),
+        (20, 8, "2026-06-01", "-59.84%", 61),
+        (0, 0, "2026-06-01", "+0.00%", 61),
+        (0, 10, "2026-04-01", "缺失", 0),
+        (-100, -90, "2026-06-01", "缺失", 61),
+    ],
+)
+def test_quant_fund_large_curve_shows_simple_annualization(
+    start_pct: float, end_pct: float, end_date: str, expected: str, days: int,
+) -> None:
+    points = [
+        {"date": "2026-04-01", "pct": start_pct},
+        {"date": end_date, "pct": end_pct},
+    ]
+    chart = ElementTree.fromstring(render_quant_curve(points, large=True))
+    annualized = chart.find(".//div[@class='quant-return-label quant-return-annualized']")
+    assert annualized.findtext("span") == "估算年化（非复利）"
+    assert annualized.findtext("strong") == expected
+    assert annualized.findtext("small") == f"{days} 天"
