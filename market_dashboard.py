@@ -3099,6 +3099,13 @@ def quant_latest_pct(points: list[dict[str, Any]]) -> float | None:
     return value if math.isfinite(value) else None
 
 
+def quant_period_return_pct(start_pct: float, end_pct: float) -> float | None:
+    start_index = 100.0 + start_pct
+    if start_index <= 0:
+        return None
+    return (end_pct - start_pct) / start_index * 100
+
+
 def smooth_svg_path(points: list[tuple[float, float]]) -> str:
     if not points:
         return ""
@@ -3186,10 +3193,9 @@ def render_quant_curve(points: list[dict[str, Any]], *, large: bool = False) -> 
         latest_day, latest_value = values[-1]
         first_day, first_value = values[0]
         elapsed_days = (latest_day - first_day).days
-        first_index_value = 100.0 + first_value
+        period_pct = quant_period_return_pct(first_value, latest_value)
         annualized_pct = None
-        if elapsed_days > 0 and first_index_value > 0:
-            period_pct = (latest_value - first_value) / first_index_value * 100
+        if elapsed_days > 0 and period_pct is not None:
             annualized_pct = period_pct * 365 / elapsed_days
         min_value = min(value for _, value in values)
         max_value = highest_value
@@ -3240,12 +3246,17 @@ def render_quant_curve(points: list[dict[str, Any]], *, large: bool = False) -> 
             f'{path[1:]} '
             f'L {coords[-1][0]:.2f} {chart_bottom:.2f} Z'
         )
-        point_marks = "".join(
-            f'<circle class="quant-detail-dot" cx="{x:.2f}" cy="{y:.2f}" r="2.5">'
-            f"<title>{day.isoformat()} {chart_weekday(day)} {value:+.2f}%</title>"
-            "</circle>"
-            for (day, value), (x, y) in zip(values, coords)
-        )
+        point_marks = []
+        for index, ((day, value), (x, y)) in enumerate(zip(values, coords)):
+            day_text = f"{day.isoformat()} {chart_weekday(day)}"
+            cumulative = fmt_signed_pct(value)
+            change = quant_period_return_pct(values[index - 1][1], value) if index else None
+            change_text = fmt_signed_pct(change) if change is not None else "—"
+            point_marks.append(
+                f'<circle class="quant-detail-dot" cx="{x:.2f}" cy="{y:.2f}" r="2.5" '
+                f'data-date="{day_text}" data-return="{cumulative}" data-change="{change_text}">'
+                f"<title>{day_text} {cumulative}</title></circle>"
+            )
         axis_dates = render_chart_date_axis(
             [(day, x) for (day, _), (x, _) in zip(values, coords)], chart_top, chart_bottom,
             end_suffix=f" {fmt_signed_pct(latest_value)}",
@@ -3265,7 +3276,9 @@ def render_quant_curve(points: list[dict[str, Any]], *, large: bool = False) -> 
             f'<span>估算年化（非复利）</span><strong>{fmt_signed_pct(annualized_pct)}</strong>'
             f'<small>{elapsed_days} 天</small></div>'
             '</div>'
-            f'<svg class="quant-curve quant-curve-large" viewBox="0 0 {width} {height}" role="img" aria-label="量化基金曲线">'
+            '<div class="quant-interactive-chart">'
+            f'<svg class="quant-curve quant-curve-large" viewBox="0 0 {width} {height}" role="img" '
+            'tabindex="0" aria-label="量化基金曲线，使用左右方向键查看收益记录">'
             f'<rect class="quant-chart-bg" x="0" y="0" width="{width}" height="{height}" />'
             f'{"".join(grid_lines)}'
             f"{axis_dates}"
@@ -3273,13 +3286,21 @@ def render_quant_curve(points: list[dict[str, Any]], *, large: bool = False) -> 
             f'<path class="quant-area-fill" d="{escape(top_area)}" />'
             f'<path class="quant-peak-line" d="{escape(peak_path)}" />'
             f'<path class="quant-curve-line" d="{escape(path)}" />'
-            f"{point_marks}"
+            f'{"".join(point_marks)}'
             f'<circle class="quant-dd-dot" cx="{max_dd_x:.2f}" cy="{max_dd_y:.2f}" r="4.2" />'
             f'<line class="quant-dd-callout" x1="{max_dd_x:.2f}" y1="{max_dd_y:.2f}" x2="{min(width - pad_x - 80, max_dd_x + 70):.2f}" y2="{min(chart_bottom - 28, max_dd_y + 28):.2f}" />'
             f'<text class="quant-dd-label" x="{min(width - pad_x - 132, max_dd_x + 76):.2f}" y="{min(chart_bottom - 30, max_dd_y + 32):.2f}">Max DD {max_dd_value:.2f}%</text>'
             f'<circle class="quant-highest-dot" cx="{highest_x:.2f}" cy="{highest_y:.2f}" r="7.8" />'
             f'<circle class="quant-latest-dot" cx="{latest_x:.2f}" cy="{latest_y:.2f}" r="4.8" />'
-            "</svg></div>"
+            '<g class="quant-hover-marker" aria-hidden="true" visibility="hidden">'
+            f'<line x1="0" x2="0" y1="{chart_top}" y2="{chart_bottom}" />'
+            '<circle cx="0" cy="0" r="5.5" /></g>'
+            '</svg>'
+            '<div class="chart-tooltip quant-hover-tooltip" role="status" hidden="hidden">'
+            '<strong class="quant-hover-date"></strong>'
+            '<div>累计收益<b class="quant-hover-return"></b></div>'
+            '<div>较上一记录<b class="quant-hover-change"></b></div>'
+            '</div></div></div>'
         )
 
     width = 220
@@ -3408,6 +3429,9 @@ def render_quant_fund_page(snapshot: dict[str, Any]) -> str:
             "</section>",
             render_quant_fund(snapshot),
             "</main>",
+            "<script>",
+            QUANT_CURVE_JS,
+            "</script>",
             "</body>",
             "</html>",
         ]
@@ -4611,6 +4635,13 @@ h3 { margin: 0 0 10px; font-size: 15px; letter-spacing: 0; }
 .quant-dd-label { fill: #a94439; font-size: 12px; font-weight: 750; }
 .quant-highest-dot { fill: none; stroke: #a55733; stroke-width: 2.2; pointer-events: none; }
 .quant-latest-dot { fill: #0f6b56; stroke: #f8f6ee; stroke-width: 1.6; pointer-events: none; }
+.quant-interactive-chart { position: relative; }
+.quant-interactive-chart.is-interactive svg { cursor: crosshair; }
+.quant-interactive-chart.is-interactive .quant-detail-dot { pointer-events: none; }
+.quant-curve-large:focus-visible { outline: 2px solid #7399cd; outline-offset: -2px; }
+.quant-hover-marker { pointer-events: none; }
+.quant-hover-marker line { stroke: #69827a; stroke-width: 1.4; stroke-dasharray: 4 3; }
+.quant-hover-marker circle { fill: #0f6b56; stroke: #fffdf7; stroke-width: 2; }
 .quant-chart-bg { fill: #f8f6ee; }
 .quant-detail-stack { display: grid; gap: 12px; margin-top: 12px; }
 .quant-detail-panel { display: none; scroll-margin-top: 16px; transition: border-color 120ms ease, box-shadow 120ms ease; }
@@ -4806,6 +4837,8 @@ th:first-child, td:first-child { text-align: left; }
   font-variant-numeric: tabular-nums;
 }
 .chart-tooltip strong { display: block; margin-bottom: 4px; }
+.quant-hover-tooltip:not([hidden]) { display: block; }
+.quant-hover-tooltip > div { display: flex; justify-content: space-between; gap: 16px; }
 .chart-tooltip.dark {
   background: rgba(15, 23, 42, 0.92);
   border-color: rgba(15, 23, 42, 0.92);
@@ -5061,6 +5094,96 @@ th:first-child, td:first-child { text-align: left; }
 }
 """
 
+
+QUANT_CURVE_JS = """
+(() => {
+  for (const chart of document.querySelectorAll(".quant-interactive-chart")) {
+    const svg = chart.querySelector("svg");
+    const points = [...svg.querySelectorAll(".quant-detail-dot")];
+    const marker = svg.querySelector(".quant-hover-marker");
+    const guide = marker.querySelector("line");
+    const dot = marker.querySelector("circle");
+    const tooltip = chart.querySelector(".quant-hover-tooltip");
+    const date = tooltip.querySelector(".quant-hover-date");
+    const cumulative = tooltip.querySelector(".quant-hover-return");
+    const change = tooltip.querySelector(".quant-hover-change");
+    const lastIndex = points.length - 1;
+    const firstX = points[0].cx.baseVal.value;
+    const lastX = points[lastIndex].cx.baseVal.value;
+    let selectedIndex = -1;
+
+    function show(index, matrix) {
+      const point = points[index];
+      const x = point.cx.baseVal.value;
+      const y = point.cy.baseVal.value;
+      if (index !== selectedIndex) {
+        selectedIndex = index;
+        date.textContent = point.dataset.date;
+        cumulative.textContent = point.dataset.return;
+        change.textContent = point.dataset.change;
+        guide.setAttribute("x1", x);
+        guide.setAttribute("x2", x);
+        dot.setAttribute("cx", x);
+        dot.setAttribute("cy", y);
+        marker.setAttribute("visibility", "visible");
+        tooltip.hidden = false;
+      }
+
+      const box = chart.getBoundingClientRect();
+      const screenPoint = new DOMPoint(x, y).matrixTransform(matrix);
+      const localX = screenPoint.x - box.left;
+      const localY = screenPoint.y - box.top;
+      const margin = 8;
+      const tooltipWidth = tooltip.offsetWidth;
+      const tooltipHeight = tooltip.offsetHeight;
+      const preferredLeft = localX + 12 + tooltipWidth <= box.width - margin
+        ? localX + 12 : localX - 12 - tooltipWidth;
+      tooltip.style.left = `${Math.max(margin, preferredLeft)}px`;
+      tooltip.style.top = `${Math.max(margin, Math.min(localY - tooltipHeight - margin, box.height - tooltipHeight - margin))}px`;
+    }
+
+    function hide() {
+      selectedIndex = -1;
+      tooltip.hidden = true;
+      marker.setAttribute("visibility", "hidden");
+    }
+
+    function selectFromPointer(event) {
+      const matrix = svg.getScreenCTM();
+      if (!matrix) return;
+      const { x } = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+      // The curve is evenly spaced by observation, including gaps in calendar dates.
+      const index = Math.round((x - firstX) / (lastX - firstX) * lastIndex);
+      show(Math.max(0, Math.min(index, lastIndex)), matrix);
+    }
+
+    svg.addEventListener("pointermove", (event) => {
+      if (event.pointerType !== "touch") selectFromPointer(event);
+    });
+    svg.addEventListener("pointerdown", selectFromPointer);
+    svg.addEventListener("pointerleave", (event) => {
+      if (event.pointerType !== "touch") hide();
+    });
+    svg.addEventListener("pointercancel", hide);
+    svg.addEventListener("focus", () => {
+      if (selectedIndex === -1) show(lastIndex, svg.getScreenCTM());
+    });
+    svg.addEventListener("blur", hide);
+    svg.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        hide();
+        return;
+      }
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const current = selectedIndex === -1 ? lastIndex : selectedIndex;
+      const next = current + (event.key === "ArrowLeft" ? -1 : 1);
+      show(Math.max(0, Math.min(next, lastIndex)), svg.getScreenCTM());
+    });
+    chart.classList.add("is-interactive");
+  }
+})();
+"""
 
 JS = """
 (() => {

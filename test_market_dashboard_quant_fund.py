@@ -189,7 +189,7 @@ def test_quant_fund_large_curve_labels_the_highest_and_latest_points(
         points[highest_index]["date"], points[-1]["date"],
     ]
 
-    curve = chart.find("svg")
+    curve = chart.find(".//svg")
     point_marks = curve.findall("circle[@class='quant-detail-dot']")
     for name, index in (("highest", highest_index), ("latest", -1)):
         marker = curve.find(f"circle[@class='quant-{name}-dot']")
@@ -220,3 +220,22 @@ def test_quant_fund_large_curve_shows_simple_annualization(
     assert annualized.findtext("span") == "估算年化（非复利）"
     assert annualized.findtext("strong") == expected
     assert annualized.findtext("small") == f"{days} 天"
+
+
+def test_quant_hover_shows_record_dates_and_normalized_returns() -> None:
+    points = [
+        {"date": "2026-04-03", "pct": 20},
+        {"date": "2026-04-06", "pct": 32},
+        {"date": "2026-04-07", "pct": 26},
+    ]
+    chart = ElementTree.fromstring(render_quant_curve(points, large=True))
+    svg = chart.find(".//svg")
+    marks = svg.findall("circle[@class='quant-detail-dot']")
+    assert [mark.get("data-date") for mark in marks] == [
+        "2026-04-03 周五", "2026-04-06 周一", "2026-04-07 周二",
+    ]
+    assert [mark.get("data-return") for mark in marks] == ["+20.00%", "+32.00%", "+26.00%"]
+    assert [mark.get("data-change") for mark in marks] == ["—", "+10.00%", "-4.55%"]
+    assert svg.get("tabindex") == "0"
+    assert chart.find(".//div[@role='status']").get("hidden") == "hidden"
+    assert "quant-hover-tooltip" not in render_quant_curve(points)
